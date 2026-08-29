@@ -1,0 +1,770 @@
+
+ANALISE DEPOIS DOS INDICES
+
+
+1
+QUERY PLAN
+Sort  (cost=2351.55..2372.22 rows=8268 width=77) (actual time=29.578..30.036 rows=8268 loops=1)
+  Sort Key: recurso.titulo
+  Sort Method: quicksort  Memory: 977kB
+  ->  Hash Join  (cost=1338.08..1813.58 rows=8268 width=77) (actual time=13.940..24.722 rows=8268 loops=1)
+        Hash Cond: (recurso.id_autor = autor.id_autor)
+        ->  Hash Left Join  (cost=614.83..1047.96 rows=8268 width=29) (actual time=5.835..12.323 rows=8268 loops=1)
+              Hash Cond: (recurso.id_recurso = periodico.id_recurso)
+              ->  Hash Left Join  (cost=416.24..827.66 rows=8268 width=29) (actual time=3.912..8.656 rows=8268 loops=1)
+                    Hash Cond: (recurso.id_recurso = ebook.id_recurso)
+                    ->  Hash Left Join  (cost=210.64..600.37 rows=8268 width=25) (actual time=1.952..5.032 rows=8268 loops=1)
+                          Hash Cond: (recurso.id_recurso = livro.id_recurso)
+                          ->  Index Only Scan using idx_recurso_disponivel_titulo_covering on recurso  (cost=0.29..368.31 rows=8268 width=21) (actual time=0.019..1.394 rows=8268 loops=1)
+                                Heap Fetches: 0
+                          ->  Hash  (cost=125.16..125.16 rows=6816 width=4) (actual time=1.882..1.882 rows=6816 loops=1)
+                                Buckets: 8192  Batches: 1  Memory Usage: 304kB
+                                ->  Seq Scan on livro  (cost=0.00..125.16 rows=6816 width=4) (actual time=0.006..0.800 rows=6816 loops=1)
+                    ->  Hash  (cost=121.93..121.93 rows=6693 width=4) (actual time=1.909..1.910 rows=6693 loops=1)
+                          Buckets: 8192  Batches: 1  Memory Usage: 300kB
+                          ->  Seq Scan on ebook  (cost=0.00..121.93 rows=6693 width=4) (actual time=0.005..0.836 rows=6693 loops=1)
+              ->  Hash  (cost=114.93..114.93 rows=6693 width=4) (actual time=1.869..1.870 rows=6693 loops=1)
+                    Buckets: 8192  Batches: 1  Memory Usage: 300kB
+                    ->  Seq Scan on periodico  (cost=0.00..114.93 rows=6693 width=4) (actual time=0.005..0.816 rows=6693 loops=1)
+        ->  Hash  (cost=472.00..472.00 rows=20100 width=28) (actual time=7.951..7.951 rows=20100 loops=1)
+              Buckets: 32768  Batches: 1  Memory Usage: 1473kB
+              ->  Seq Scan on autor  (cost=0.00..472.00 rows=20100 width=28) (actual time=0.007..3.490 rows=20100 loops=1)
+Planning Time: 0.863 ms
+Execution Time: 30.688 ms
+
+--O maior ganho já foi obtido com o índice covering em Recurso; 
+--LEFT JOINs sem filtros e tabela Autor grande tornam os engarrafamentos naturais e inevitáveis; 
+--Índices adicionais não reduziriam significativamente o tempo;
+--Apenas reescrita da query poderia melhorar mais
+--Redução significativa do tempo de execução (61.225 ms → 30.688 ms) graças ao índice covering.
+
+
+
+2
+QUERY PLAN
+HashAggregate  (cost=768.86..769.29 rows=43 width=226) (actual time=5.600..5.608 rows=42 loops=1)
+  Group Key: categoria.nome_categoria
+  Batches: 1  Memory Usage: 24kB
+  ->  Hash Join  (cost=102.33..727.52 rows=8268 width=222) (actual time=0.385..3.843 rows=8268 loops=1)
+        Hash Cond: (recurso.id_categoria = categoria.id_categoria)
+        ->  Bitmap Heap Scan on recurso  (cost=100.36..701.71 rows=8268 width=8) (actual time=0.352..1.793 rows=8268 loops=1)
+              Recheck Cond: ((disponibilidade)::text = 'disponível'::text)
+              Heap Blocks: exact=362
+              ->  Bitmap Index Scan on idx_recurso_disponibilidade_categoria  (cost=0.00..98.30 rows=8268 width=0) (actual time=0.305..0.306 rows=8268 loops=1)
+                    Index Cond: ((disponibilidade)::text = 'disponível'::text)
+        ->  Hash  (cost=1.43..1.43 rows=43 width=222) (actual time=0.024..0.025 rows=43 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 11kB
+              ->  Seq Scan on categoria  (cost=0.00..1.43 rows=43 width=222) (actual time=0.008..0.014 rows=43 loops=1)
+Planning Time: 0.246 ms
+Execution Time: 5.654 ms
+
+--O maior ganho já foi obtido com o índice idx_recurso_disponibilidade_categoria;
+--Hash Join com Categoria e Seq Scan na tabela Categoria pequena são naturais e inevitáveis; 
+--Índices adicionais não reduziriam significativamente o tempo; 
+--Apenas materialized view ou reescrita da query poderia melhorar mais.
+--Redução significativa do tempo de execução (7.265 ms → 5.654 ms) graças ao índice.
+
+
+
+3
+QUERY PLAN
+Sort  (cost=3815.07..3865.57 rows=20202 width=21) (actual time=43.246..44.446 rows=20202 loops=1)
+  Sort Key: (count(emprestimo.id_emprestimo)) DESC
+  Sort Method: quicksort  Memory: 1719kB
+  ->  HashAggregate  (cost=2168.38..2370.40 rows=20202 width=21) (actual time=34.871..38.255 rows=20202 loops=1)
+        Group Key: recurso.titulo
+        Batches: 1  Memory Usage: 2065kB
+        ->  Hash Join  (cost=952.54..1965.88 rows=40500 width=17) (actual time=7.217..23.314 rows=40500 loops=1)
+              Hash Cond: (emprestimo.id_recurso = recurso.id_recurso)
+              ->  Seq Scan on emprestimo  (cost=0.00..907.00 rows=40500 width=8) (actual time=0.006..3.598 rows=40500 loops=1)
+              ->  Hash  (cost=700.02..700.02 rows=20202 width=17) (actual time=7.012..7.013 rows=20202 loops=1)
+                    Buckets: 32768  Batches: 1  Memory Usage: 1281kB
+                    ->  Seq Scan on recurso  (cost=0.00..700.02 rows=20202 width=17) (actual time=0.006..3.179 rows=20202 loops=1)
+Planning Time: 0.342 ms
+Execution Time: 46.163 ms
+
+--Nenhum índice foi utilizado;
+
+
+
+4
+QUERY PLAN
+Nested Loop  (cost=271.46..1621.57 rows=4062 width=43) (actual time=1.704..13.398 rows=4062 loops=1)
+  ->  Hash Join  (cost=271.16..1421.28 rows=4062 width=15) (actual time=1.687..10.805 rows=4062 loops=1)
+        Hash Cond: (emprestimo.id_emprestimo = multa.id_emprestimo)
+        ->  Seq Scan on emprestimo  (cost=0.00..907.00 rows=40500 width=8) (actual time=0.004..3.378 rows=40500 loops=1)
+        ->  Hash  (cost=220.38..220.38 rows=4062 width=15) (actual time=1.589..1.590 rows=4062 loops=1)
+              Buckets: 4096  Batches: 1  Memory Usage: 223kB
+              ->  Bitmap Heap Scan on multa  (cost=77.61..220.38 rows=4062 width=15) (actual time=0.173..0.881 rows=4062 loops=1)
+                    Recheck Cond: ((estado_multa)::text = 'pendente'::text)
+                    Heap Blocks: exact=31
+                    ->  Bitmap Index Scan on idx_multa_estado_pendente  (cost=0.00..76.59 rows=4062 width=0) (actual time=0.158..0.158 rows=4062 loops=1)
+  ->  Memoize  (cost=0.30..0.41 rows=1 width=16) (actual time=0.000..0.000 rows=1 loops=4062)
+        Cache Key: emprestimo.id_utilizador
+        Cache Mode: logical
+        Hits: 4030  Misses: 32  Evictions: 0  Overflows: 0  Memory Usage: 4kB
+        ->  Index Scan using utilizador_pkey on utilizador  (cost=0.29..0.40 rows=1 width=16) (actual time=0.002..0.002 rows=1 loops=32)
+              Index Cond: (id_utilizador = emprestimo.id_utilizador)
+Planning Time: 0.382 ms
+Execution Time: 13.617 ms
+
+--Índices utilizados: idx_multa_estado_pendente e utilizador_pkey; 
+--Seq Scan em multa eliminado pelo índice;
+--Seq Scan em emprestimo ainda necessário; 
+--Índices têm impacto limitado; 
+--Melhorias significativas só com reescrita da query ou materialized view;
+--Não houve redução significativa do tempo de execução.
+
+
+
+5
+QUERY PLAN
+WindowAgg  (cost=1865.80..2055.08 rows=9464 width=64) (actual time=6.847..6.874 rows=19 loops=1)
+  ->  Sort  (cost=1865.80..1889.46 rows=9464 width=24) (actual time=6.837..6.839 rows=19 loops=1)
+        Sort Key: (count(*)) DESC
+        Sort Method: quicksort  Memory: 26kB
+        ->  HashAggregate  (cost=1146.15..1240.79 rows=9464 width=24) (actual time=6.774..6.828 rows=19 loops=1)
+              Group Key: utilizador.id_utilizador
+              Batches: 1  Memory Usage: 409kB
+              ->  Nested Loop  (cost=84.87..1098.83 rows=9464 width=16) (actual time=0.330..5.374 rows=8373 loops=1)
+                    ->  Bitmap Heap Scan on emprestimo  (cost=84.57..704.87 rows=9464 width=4) (actual time=0.317..1.953 rows=8373 loops=1)
+                          Recheck Cond: ((data_devolucao_efetiva IS NOT NULL) AND (data_devolucao_efetiva > data_devolucao_prevista))
+                          Heap Blocks: exact=337
+                          ->  Bitmap Index Scan on idx_emprestimo_atrasos  (cost=0.00..82.20 rows=9464 width=0) (actual time=0.272..0.272 rows=8373 loops=1)
+                    ->  Memoize  (cost=0.30..0.73 rows=1 width=16) (actual time=0.000..0.000 rows=1 loops=8373)
+                          Cache Key: emprestimo.id_utilizador
+                          Cache Mode: logical
+                          Hits: 8354  Misses: 19  Evictions: 0  Overflows: 0  Memory Usage: 3kB
+                          ->  Index Scan using utilizador_pkey on utilizador  (cost=0.29..0.72 rows=1 width=16) (actual time=0.002..0.002 rows=1 loops=19)
+                                Index Cond: (id_utilizador = emprestimo.id_utilizador)
+Planning Time: 0.370 ms
+Execution Time: 6.997 ms
+
+--Índices utilizados: idx_emprestimo_atrasos e utilizador_pkey;
+--Bitmap Index Scan no emprestimo substituiu o Seq Scan anterior;
+--Seq Scan em utilizador ainda necessário mas já otimizado pelo índice primário;
+--Índices adicionais teriam impacto limitado nesta query;
+--Redução significativa do tempo de execução (10,326 ms → 6,997 ms) graças ao índice parcial.
+
+
+
+6
+QUERY PLAN
+Sort  (cost=2244.89..2265.10 rows=8084 width=53) (actual time=18.039..18.495 rows=8049 loops=1)
+  Sort Key: emprestimo.data_emprestimo DESC
+  Sort Method: quicksort  Memory: 697kB
+  ->  Nested Loop  (cost=953.26..1720.20 rows=8084 width=53) (actual time=7.112..15.767 rows=8049 loops=1)
+        ->  Hash Join  (cost=952.96..1323.65 rows=8084 width=25) (actual time=7.092..10.699 rows=8049 loops=1)
+              Hash Cond: (emprestimo.id_recurso = recurso.id_recurso)
+              ->  Index Only Scan using idx_emprestimo_estado_data_covering on emprestimo  (cost=0.41..349.89 rows=8084 width=16) (actual time=0.016..1.567 rows=8049 loops=1)
+                    Index Cond: (estado_emprestimo = 'em curso'::text)
+                    Heap Fetches: 0
+              ->  Hash  (cost=700.02..700.02 rows=20202 width=17) (actual time=7.031..7.032 rows=20202 loops=1)
+                    Buckets: 32768  Batches: 1  Memory Usage: 1281kB
+                    ->  Seq Scan on recurso  (cost=0.00..700.02 rows=20202 width=17) (actual time=0.007..3.231 rows=20202 loops=1)
+        ->  Memoize  (cost=0.30..0.79 rows=1 width=16) (actual time=0.000..0.000 rows=1 loops=8049)
+              Cache Key: emprestimo.id_utilizador
+              Cache Mode: logical
+              Hits: 8007  Misses: 42  Evictions: 0  Overflows: 0  Memory Usage: 5kB
+              ->  Index Scan using utilizador_pkey on utilizador  (cost=0.29..0.78 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=42)
+                    Index Cond: (id_utilizador = emprestimo.id_utilizador)
+Planning Time: 0.465 ms
+Execution Time: 18.962 ms
+
+--Índices utilizados: idx_emprestimo_estado_data_covering e utilizador_pkey; 
+--Seq Scan em emprestimo eliminado pelo índice, filtro 'em curso' agora eficiente; 
+--Seq Scan em recurso ainda necessário para Hash Join; 
+--Memoize continua eficiente; 
+--Índices adicionais em recurso poderiam reduzir o Seq Scan, mas impacto limitado; 
+--Melhorias significativas só com reescrita da query ou materialized view.
+--Redução significativa do tempo de execução (23.100 ms → 18.962 ms) graças ao índice.
+
+
+
+7
+QUERY PLAN
+Gather Merge  (cost=3748.60..5115.03 rows=11882 width=286) (actual time=32.800..45.467 rows=20200 loops=1)
+  Workers Planned: 1
+  Workers Launched: 1
+  ->  Sort  (cost=2748.59..2778.30 rows=11882 width=286) (actual time=29.197..29.820 rows=10100 loops=2)
+        Sort Key: recurso.titulo
+        Sort Method: quicksort  Memory: 1583kB
+        Worker 0:  Sort Method: quicksort  Memory: 948kB
+        ->  Hash Left Join  (cost=896.46..1944.39 rows=11882 width=286) (actual time=9.988..22.520 rows=10100 loops=2)
+              Hash Cond: (recurso.id_categoria = categoria.id_categoria)
+              ->  Hash Left Join  (cost=894.49..1878.46 rows=11882 width=64) (actual time=9.919..18.061 rows=10100 loops=2)
+                    Hash Cond: (recurso.id_editora = editora.id_editora)
+                    ->  Hash Left Join  (cost=723.54..1676.29 rows=11882 width=56) (actual time=8.203..13.845 rows=10100 loops=2)
+                          Hash Cond: (recurso.id_autor = autor.id_autor)
+                          ->  Parallel Index Only Scan using idx_recurso_titulo_covering on recurso  (cost=0.29..921.84 rows=11882 width=36) (actual time=0.037..2.661 rows=10100 loops=2)
+                                Filter: ((estado)::text = 'Bom'::text)
+                                Rows Removed by Filter: 1
+                                Heap Fetches: 0
+                          ->  Hash  (cost=472.00..472.00 rows=20100 width=28) (actual time=8.015..8.016 rows=20100 loops=2)
+                                Buckets: 32768  Batches: 1  Memory Usage: 1473kB
+                                ->  Seq Scan on autor  (cost=0.00..472.00 rows=20100 width=28) (actual time=0.015..3.632 rows=20100 loops=2)
+                    ->  Hash  (cost=108.20..108.20 rows=5020 width=16) (actual time=1.671..1.672 rows=5020 loops=2)
+                          Buckets: 8192  Batches: 1  Memory Usage: 316kB
+                          ->  Seq Scan on editora  (cost=0.00..108.20 rows=5020 width=16) (actual time=0.019..0.741 rows=5020 loops=2)
+              ->  Hash  (cost=1.43..1.43 rows=43 width=222) (actual time=0.033..0.034 rows=43 loops=2)
+                    Buckets: 1024  Batches: 1  Memory Usage: 11kB
+                    ->  Seq Scan on categoria  (cost=0.00..1.43 rows=43 width=222) (actual time=0.018..0.023 rows=43 loops=2)
+Planning Time: 0.551 ms
+Execution Time: 46.532 ms
+
+--Índices utilizados: idx_recurso_titulo_covering e utilizador_pkey (paralelizado);
+--Seq Scan em autor, editora e categoria ainda presentes;
+--Sort sobre recurso.titulo ainda necessário;
+--Redução significativa do tempo de execução (130,282 ms → 46,532 ms) graças ao índice;
+--Mais índices poderiam marginalmente ajudar, mas ganhos significativos só seriam obtidos com reescrita da query ou materialized view.
+
+
+
+8
+QUERY PLAN
+Sort  (cost=7882.61..8008.36 rows=50300 width=56) (actual time=105.363..108.306 rows=50300 loops=1)
+  Sort Key: ((CURRENT_DATE - max(emprestimo.data_emprestimo))) DESC
+  Sort Method: quicksort  Memory: 4029kB
+  ->  HashAggregate  (cost=3074.36..3954.61 rows=50300 width=56) (actual time=69.485..91.932 rows=50300 loops=1)
+        Group Key: utilizador.id_utilizador
+        Batches: 1  Memory Usage: 5905kB
+        ->  Hash Right Join  (cost=1957.04..2822.86 rows=50300 width=20) (actual time=20.597..43.296 rows=90549 loops=1)
+              Hash Cond: (emprestimo.id_utilizador = utilizador.id_utilizador)
+              ->  Index Only Scan using idx_emprestimo_usuario_data_desc on emprestimo  (cost=0.29..759.79 rows=40500 width=8) (actual time=0.023..4.256 rows=40500 loops=1)
+                    Heap Fetches: 0
+              ->  Hash  (cost=1328.00..1328.00 rows=50300 width=16) (actual time=20.129..20.130 rows=50300 loops=1)
+                    Buckets: 65536  Batches: 1  Memory Usage: 2935kB
+                    ->  Seq Scan on utilizador  (cost=0.00..1328.00 rows=50300 width=16) (actual time=0.008..9.261 rows=50300 loops=1)
+Planning Time: 0.287 ms
+Execution Time: 115.712 ms
+
+--Índices utilizados: idx_emprestimo_usuario_data_desc;
+--Seq Scan em emprestimo eliminado pelo índice;
+--Seq Scan em utilizador ainda necessário;
+--Sort e HashAggregate continuam a consumir tempo devido ao número de linhas;
+--Índices adicionais têm impacto limitado;
+--Melhorias significativas só com reescrita da query, partição de dados ou materialized view.
+
+
+
+9
+QUERY PLAN
+Sort  (cost=17962.96..18013.46 rows=20202 width=25) (actual time=135.349..136.615 rows=12080 loops=1)
+  Sort Key: (count(reserva.id_reserva)) DESC
+  Sort Method: quicksort  Memory: 1048kB
+  ->  Finalize HashAggregate  (cost=16316.27..16518.29 rows=20202 width=25) (actual time=130.041..132.972 rows=12080 loops=1)
+        Group Key: recurso.id_recurso
+        Batches: 1  Memory Usage: 2065kB
+        ->  Gather  (cost=11871.83..16114.25 rows=40404 width=25) (actual time=121.794..124.877 rows=14672 loops=1)
+              Workers Planned: 2
+              Workers Launched: 2
+              ->  Partial HashAggregate  (cost=10871.83..11073.85 rows=20202 width=25) (actual time=117.658..118.822 rows=4891 loops=3)
+                    Group Key: recurso.id_recurso
+                    Batches: 1  Memory Usage: 1297kB
+                    Worker 0:  Batches: 1  Memory Usage: 1297kB
+                    Worker 1:  Batches: 1  Memory Usage: 1297kB
+                    ->  Parallel Hash Join  (cost=772.68..9613.52 rows=251662 width=21) (actual time=3.335..83.448 rows=201345 loops=3)
+                          Hash Cond: (reserva.id_recurso = recurso.id_recurso)
+                          ->  Parallel Seq Scan on reserva  (cost=0.00..8180.09 rows=251662 width=8) (actual time=0.014..38.089 rows=201345 loops=3)
+                                Filter: ((estado_reserva)::text = 'ativa'::text)
+                                Rows Removed by Filter: 5
+                          ->  Parallel Hash  (cost=624.13..624.13 rows=11884 width=17) (actual time=3.075..3.076 rows=6734 loops=3)
+                                Buckets: 32768  Batches: 1  Memory Usage: 1408kB
+                                ->  Parallel Index Only Scan using idx_recurso_id_titulo_covering on recurso  (cost=0.29..624.13 rows=11884 width=17) (actual time=0.030..1.106 rows=6734 loops=3)
+                                      Heap Fetches: 0
+Planning Time: 0.365 ms
+Execution Time: 138.823 ms
+
+--Índices utilizados: idx_recurso_id_titulo_covering;
+--Seq Scan em reserva com filtro em estado_reserva ainda necessário;
+--Hash Join com recurso ainda consome tempo, mas parcialmente aliviado pelo índice covering;
+--Sort e HashAggregate finais continuam sendo pontos de engarrafamento;
+--Mais índices poderiam ajudar na tabela reserva (por estado_reserva) ou na agregação, mas ganhos seriam limitados;
+--Melhorias significativas só com reescrita da query, paralelização adicional ou materialized view.
+
+
+
+10
+QUERY PLAN
+Sort  (cost=102299.38..102369.24 rows=27944 width=64) (actual time=1979.674..1988.904 rows=50299 loops=1)
+  Sort Key: (count(DISTINCT emprestimo.id_emprestimo)) DESC, (count(DISTINCT reserva.id_reserva)) DESC
+  Sort Method: external merge  Disk: 2984kB
+  ->  GroupAggregate  (cost=93370.82..100235.68 rows=27944 width=64) (actual time=1471.890..1945.973 rows=50299 loops=1)
+        Group Key: utilizador.id_utilizador
+        Filter: ((count(DISTINCT emprestimo.id_emprestimo) > 0) OR (count(DISTINCT reserva.id_reserva) > 0))
+        Rows Removed by Filter: 1
+        ->  Sort  (cost=93370.82..94880.95 rows=604050 width=24) (actual time=1471.807..1640.385 rows=1023232 loops=1)
+              Sort Key: utilizador.id_utilizador, emprestimo.id_emprestimo
+              Sort Method: external merge  Disk: 34832kB
+              ->  Hash Full Join  (cost=3598.82..22979.01 rows=604050 width=24) (actual time=81.127..449.798 rows=1023232 loops=1)
+                    Hash Cond: (reserva.id_utilizador = utilizador.id_utilizador)
+                    ->  Seq Scan on reserva  (cost=0.00..11074.50 rows=604050 width=8) (actual time=0.014..49.860 rows=604050 loops=1)
+                    ->  Hash  (cost=2970.07..2970.07 rows=50300 width=20) (actual time=80.994..80.997 rows=90549 loops=1)
+                          Buckets: 131072 (originally 65536)  Batches: 1 (originally 1)  Memory Usage: 5634kB
+                          ->  Hash Full Join  (cost=1956.75..2970.07 rows=50300 width=20) (actual time=37.038..58.660 rows=90549 loops=1)
+                                Hash Cond: (emprestimo.id_utilizador = utilizador.id_utilizador)
+                                ->  Seq Scan on emprestimo  (cost=0.00..907.00 rows=40500 width=8) (actual time=0.010..3.544 rows=40500 loops=1)
+                                ->  Hash  (cost=1328.00..1328.00 rows=50300 width=16) (actual time=36.913..36.914 rows=50300 loops=1)
+                                      Buckets: 65536  Batches: 1  Memory Usage: 2935kB
+                                      ->  Seq Scan on utilizador  (cost=0.00..1328.00 rows=50300 width=16) (actual time=18.091..27.431 rows=50300 loops=1)
+Planning Time: 0.302 ms
+JIT:
+  Functions: 26
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 1.340 ms, Inlining 0.000 ms, Optimization 0.600 ms, Emission 17.576 ms, Total 19.516 ms
+Execution Time: 2004.280 ms
+
+--Índices utilizados: idx_emprestimo_usuario_data_desc e idx_reserva_usuario_covering;
+--Seq Scans em emprestimo e reserva substituídos por Index Only Scans, reduzindo tempo de acesso;
+--Hash Full Joins ainda presentes, mas custo menor devido ao acesso mais rápido às tabelas principais;
+--Sort externo (external merge) ainda necessário devido ao grande volume de linhas agregadas;
+--Redução significativa do tempo de execução (2231 ms → 2004 ms) graças aos índices;
+--Mais índices ajudariam pouco, principais gargalos agora são joins e ordenações em grandes conjuntos de dados.
+
+
+
+11
+QUERY PLAN
+Nested Loop  (cost=0.72..637.08 rows=60 width=52) (actual time=0.023..0.025 rows=1 loops=1)
+  ->  Index Scan using idx_reserva_nao_levantadas on reserva  (cost=0.43..186.48 rows=60 width=20) (actual time=0.012..0.013 rows=1 loops=1)
+        Index Cond: (data_limite_levantamento < CURRENT_DATE)
+  ->  Index Scan using utilizador_pkey on utilizador  (cost=0.29..7.51 rows=1 width=16) (actual time=0.005..0.005 rows=1 loops=1)
+        Index Cond: (id_utilizador = reserva.id_utilizador)
+Planning Time: 0.268 ms
+Execution Time: 0.048 ms
+
+--Índice utilizado: idx_reserva_nao_levantadas;
+--Seq Scan massivo em reserva eliminado — substituído por Index Scan altamente seletivo;
+--Nested Loop tornou-se eficiente devido ao acesso direto ao utilizador via chave primária;
+--Tempo de execução reduzido drasticamente (55.862 ms → 0.048 ms);
+--Não há mais engarrafamentos relevantes — a query tornou-se essencialmente ótima;
+--Índices adicionais não trariam benefícios significativos.
+
+
+
+12
+QUERY PLAN
+Sort  (cost=10077.38..10077.39 rows=1 width=263) (actual time=101.987..106.892 rows=0 loops=1)
+  Sort Key: recurso.titulo
+  Sort Method: quicksort  Memory: 25kB
+  ->  Nested Loop Left Join  (cost=1865.40..10077.37 rows=1 width=263) (actual time=101.981..106.886 rows=0 loops=1)
+        ->  Nested Loop Left Join  (cost=1865.26..10077.21 rows=1 width=41) (actual time=101.981..106.885 rows=0 loops=1)
+              ->  Nested Loop Left Join  (cost=1864.97..10076.84 rows=1 width=21) (actual time=101.980..106.884 rows=0 loops=1)
+                    Filter: (emprestimo.id_emprestimo IS NULL)
+                    Rows Removed by Filter: 27855
+                    ->  Gather  (cost=1864.68..10076.47 rows=1 width=25) (actual time=81.066..87.077 rows=8121 loops=1)
+                          Workers Planned: 2
+                          Workers Launched: 2
+                          ->  Parallel Hash Right Join  (cost=864.68..9076.37 rows=1 width=25) (actual time=64.450..65.311 rows=2707 loops=3)
+                                Hash Cond: (reserva.id_recurso = recurso.id_recurso)
+                                Filter: (reserva.id_reserva IS NULL)
+                                Rows Removed by Filter: 201350
+                                ->  Parallel Seq Scan on reserva  (cost=0.00..7550.88 rows=251688 width=8) (actual time=0.010..19.723 rows=201350 loops=3)
+                                ->  Parallel Hash  (cost=716.13..716.13 rows=11884 width=25) (actual time=3.106..3.107 rows=6734 loops=3)
+                                      Buckets: 32768  Batches: 1  Memory Usage: 1536kB
+                                      ->  Parallel Index Only Scan using idx_recurso_titulo_covering_joins on recurso  (cost=0.29..716.13 rows=11884 width=25) (actual time=0.019..3.175 rows=20202 loops=1)
+                                            Heap Fetches: 0
+                    ->  Index Only Scan using idx_emprestimo_recurso_agregado on emprestimo  (cost=0.29..0.35 rows=2 width=8) (actual time=0.002..0.002 rows=3 loops=8121)
+                          Index Cond: (id_recurso = recurso.id_recurso)
+                          Heap Fetches: 0
+              ->  Index Scan using autor_pkey on autor  (cost=0.29..0.37 rows=1 width=28) (never executed)
+                    Index Cond: (id_autor = recurso.id_autor)
+        ->  Index Scan using categoria_pkey on categoria  (cost=0.14..0.16 rows=1 width=222) (never executed)
+              Index Cond: (id_categoria = recurso.id_categoria)
+Planning Time: 0.883 ms
+Execution Time: 106.969 ms
+
+--Parallel Seq Scan ainda enorme em reserva (≈ 201k linhas por worker), apesar do índice — maior gargalo;
+--Parallel Hash Right Join muito pesado, com mais de 200k linhas eliminadas pelo filtro IS NULL;
+--Gather aumenta custo total, mas benefício parcial devido ao paralelismo;
+--Index Only Scan em recurso funciona bem (Heap Fetches = 0), ajudando a reduzir custos nessa parte;
+--Index Only Scan em emprestimo também eficiente, mas chamado milhares de vezes (8121 loops), contribuindo para custo acumulado;
+--Nested Loops superiores continuam a não chegar a autor/categoria, tal como antes;
+--Sort final irrelevante — gargalos estão completamente antes;
+--Ganho significativo face ao plano sem índices (192 ms → ~107 ms), mas ainda limitado pelo Seq Scan massivo em reserva.
+
+
+
+13
+QUERY PLAN
+Sort  (cost=2168.93..2168.96 rows=11 width=49) (actual time=30.972..30.976 rows=11 loops=1)
+  Sort Key: (count(emprestimo.id_emprestimo)) DESC
+  Sort Method: quicksort  Memory: 25kB
+  ->  WindowAgg  (cost=2168.38..2168.74 rows=11 width=49) (actual time=30.954..30.965 rows=11 loops=1)
+        ->  HashAggregate  (cost=2168.38..2168.49 rows=11 width=17) (actual time=30.933..30.937 rows=11 loops=1)
+              Group Key: recurso.idioma
+              Batches: 1  Memory Usage: 24kB
+              ->  Hash Join  (cost=952.54..1965.88 rows=40500 width=13) (actual time=7.344..22.234 rows=40500 loops=1)
+                    Hash Cond: (emprestimo.id_recurso = recurso.id_recurso)
+                    ->  Seq Scan on emprestimo  (cost=0.00..907.00 rows=40500 width=8) (actual time=0.007..3.578 rows=40500 loops=1)
+                    ->  Hash  (cost=700.02..700.02 rows=20202 width=13) (actual time=7.289..7.290 rows=20202 loops=1)
+                          Buckets: 32768  Batches: 1  Memory Usage: 1172kB
+                          ->  Seq Scan on recurso  (cost=0.00..700.02 rows=20202 width=13) (actual time=0.004..3.666 rows=20202 loops=1)
+Planning Time: 0.405 ms
+Execution Time: 31.030 ms
+
+-- Seq Scans em emprestimo (40k linhas) e recurso (20k linhas) ainda presentes — não há índices que ajudem significativamente neste caso específico
+-- Hash Join entre emprestimo e recurso — processamento necessário, custo praticamente igual
+-- WindowAgg e Sort final sobre apenas 11 linhas — custo mínimo, não impacta o tempo significativamente
+-- Índices existentes não são usados neste plano, pois a query agrega toda a tabela e filtra nada que possa usar índice
+-- Execução mantém-se em ~31 ms
+-- Índices não trazem melhorias significativas para esta consulta, gargalo continua nos scans e join
+
+
+
+14
+QUERY PLAN
+Sort  (cost=1280.51..1281.10 rows=237 width=48) (actual time=22.264..22.266 rows=13 loops=1)
+  Sort Key: (to_char((date_trunc('month'::text, (data_emprestimo)::timestamp with time zone)), 'YYYY-MM'::text))
+  Sort Method: quicksort  Memory: 25kB
+  ->  HashAggregate  (cost=1265.83..1271.16 rows=237 width=48) (actual time=22.217..22.229 rows=13 loops=1)
+        Group Key: date_trunc('month'::text, (data_emprestimo)::timestamp with time zone)
+        Batches: 1  Memory Usage: 37kB
+        ->  Index Only Scan using idx_emprestimo_usuario_data_desc on emprestimo  (cost=0.29..1063.38 rows=40489 width=12) (actual time=0.036..15.809 rows=40489 loops=1)
+              Index Cond: (data_emprestimo >= (CURRENT_DATE - '1 year'::interval))
+              Heap Fetches: 0
+Planning Time: 0.202 ms
+Execution Time: 22.313 ms
+
+-- Índice usado: idx_emprestimo_usuario_data_desc
+-- Index Only Scan usado em emprestimo reduz o tempo de acesso significativamente
+-- Seq Scan substituído, evitando varredura completa de ≈40k linhas
+-- HashAggregate e Sort finais sobre 13 linhas permanecem, mas custo irrelevante
+-- Índices ajudam, melhorando execução de 28 ms → 22 ms
+
+
+
+15
+QUERY PLAN
+Sort  (cost=4888.35..4938.60 rows=20100 width=44) (actual time=74.669..75.847 rows=20070 loops=1)
+  Sort Key: (count(emprestimo.id_emprestimo)) DESC
+  Sort Method: quicksort  Memory: 2022kB
+  ->  HashAggregate  (cost=3200.46..3451.71 rows=20100 width=44) (actual time=66.291..70.262 rows=20070 loops=1)
+        Group Key: autor.id_autor, concat(autor.primeiro_nome_autor, ' ', autor.ultimo_nome_autor)
+        Batches: 1  Memory Usage: 2833kB
+        ->  Hash Join  (cost=1675.80..2896.71 rows=40500 width=40) (actual time=15.287..51.886 rows=40500 loops=1)
+              Hash Cond: (recurso.id_autor = autor.id_autor)
+              ->  Hash Join  (cost=952.54..1965.88 rows=40500 width=8) (actual time=7.638..25.194 rows=40500 loops=1)
+                    Hash Cond: (emprestimo.id_recurso = recurso.id_recurso)
+                    ->  Seq Scan on emprestimo  (cost=0.00..907.00 rows=40500 width=8) (actual time=0.005..3.766 rows=40500 loops=1)
+                    ->  Hash  (cost=700.02..700.02 rows=20202 width=8) (actual time=7.586..7.595 rows=20202 loops=1)
+                          Buckets: 32768  Batches: 1  Memory Usage: 1046kB
+                          ->  Seq Scan on recurso  (cost=0.00..700.02 rows=20202 width=8) (actual time=0.004..4.378 rows=20202 loops=1)
+              ->  Hash  (cost=472.00..472.00 rows=20100 width=28) (actual time=7.598..7.599 rows=20100 loops=1)
+                    Buckets: 32768  Batches: 1  Memory Usage: 1451kB
+                    ->  Seq Scan on autor  (cost=0.00..472.00 rows=20100 width=28) (actual time=0.008..3.705 rows=20100 loops=1)
+Planning Time: 0.524 ms
+Execution Time: 76.917 ms
+
+-- Seq Scans continuam em emprestimo, recurso e autor — principais gargalos
+-- Hash Joins ainda processam todas as linhas, custo dominado pelos joins
+-- HashAggregate sobre 40k linhas — memória ainda relevante
+-- Sort final sobre 20k linhas — custo baixo
+-- Índices não foram efetivamente utilizados nesta query; 
+--Poderiam acelerar acesso individual a emprestimo ou recurso, mas joins ainda são o maior fator de custo
+
+
+
+
+16
+QUERY PLAN
+WindowAgg  (cost=821.54..993.66 rows=4050 width=72) (actual time=9.322..9.326 rows=3 loops=1)
+  ->  HashAggregate  (cost=821.54..882.29 rows=4050 width=40) (actual time=9.283..9.307 rows=3 loops=1)
+        Group Key: CASE WHEN (data_devolucao_efetiva < data_devolucao_prevista) THEN 'Adiantado'::text WHEN (data_devolucao_efetiva = data_devolucao_prevista) THEN 'No dia da devolução prevista'::text ELSE 'Atrasado'::text END
+        Batches: 1  Memory Usage: 217kB
+        ->  Index Only Scan using idx_emprestimo_dates_calc on emprestimo  (cost=0.29..679.69 rows=28370 width=32) (actual time=0.020..3.912 rows=28420 loops=1)
+              Heap Fetches: 0
+Planning Time: 0.153 ms
+Execution Time: 9.399 ms
+
+-- Index Only Scan utilizado: idx_emprestimo_dates_calc em emprestimo
+-- Substituiu o Seq Scan completo, reduzindo o tempo de acesso de 12.151 ms → 9.399 ms
+-- HashAggregate e WindowAgg continuam processando as mesmas 28k linhas filtradas
+-- Gargalo anterior (scan completo) significativamente reduzido
+-- Agregação sobre poucas colunas e poucas linhas finais não muda muito — índices ajudam principalmente no acesso inicial
+
+
+
+17
+QUERY PLAN
+Sort  (cost=3810.02..3810.09 rows=28 width=44) (actual time=49.827..49.832 rows=21 loops=1)
+  Sort Key: (count(emprestimo.id_emprestimo)) DESC
+  Sort Method: quicksort  Memory: 26kB
+  InitPlan 1 (returns $0)
+    ->  Aggregate  (cost=857.04..857.05 rows=1 width=8) (actual time=5.870..5.870 rows=1 loops=1)
+          ->  Index Only Scan using idx_emprestimo_funcionario on emprestimo emprestimo_1  (cost=0.29..755.79 rows=40500 width=0) (actual time=0.016..3.656 rows=40500 loops=1)
+                Heap Fetches: 0
+  ->  HashAggregate  (cost=2951.60..2952.30 rows=28 width=44) (actual time=49.796..49.818 rows=21 loops=1)
+        Group Key: aluno.curso
+        Batches: 1  Memory Usage: 24kB
+        ->  Hash Join  (cost=753.30..2850.15 rows=20290 width=8) (actual time=8.087..36.938 rows=36319 loops=1)
+              Hash Cond: (emprestimo.id_utilizador = aluno.id_utilizador)
+              ->  Nested Loop  (cost=0.30..1990.81 rows=40500 width=12) (actual time=0.041..21.351 rows=40500 loops=1)
+                    ->  Seq Scan on emprestimo  (cost=0.00..907.00 rows=40500 width=8) (actual time=0.006..3.545 rows=40500 loops=1)
+                    ->  Memoize  (cost=0.30..0.33 rows=1 width=4) (actual time=0.000..0.000 rows=1 loops=40500)
+                          Cache Key: emprestimo.id_utilizador
+                          Cache Mode: logical
+                          Hits: 40249  Misses: 251  Evictions: 0  Overflows: 0  Memory Usage: 26kB
+                          ->  Index Only Scan using utilizador_pkey on utilizador  (cost=0.29..0.32 rows=1 width=4) (actual time=0.001..0.001 rows=1 loops=251)
+                                Index Cond: (id_utilizador = emprestimo.id_utilizador)
+                                Heap Fetches: 0
+              ->  Hash  (cost=438.00..438.00 rows=25200 width=8) (actual time=8.000..8.001 rows=25200 loops=1)
+                    Buckets: 32768  Batches: 1  Memory Usage: 1243kB
+                    ->  Seq Scan on aluno  (cost=0.00..438.00 rows=25200 width=8) (actual time=0.005..3.898 rows=25200 loops=1)
+Planning Time: 0.578 ms
+Execution Time: 49.909 ms
+
+--Índices usados: idx_emprestimo_funcionario, utilizador_pkey;
+--Não reduzem o custo.    
+
+
+
+
+
+18
+QUERY PLAN
+Sort  (cost=299.24..299.27 rows=10 width=116) (actual time=4.160..4.162 rows=10 loops=1)
+  Sort Key: (round(avg(salario), 2)) DESC
+  Sort Method: quicksort  Memory: 25kB
+  ->  HashAggregate  (cost=298.88..299.07 rows=10 width=116) (actual time=4.140..4.150 rows=10 loops=1)
+        Group Key: cargo
+        Batches: 1  Memory Usage: 24kB
+        ->  Seq Scan on funcionario  (cost=0.00..204.50 rows=7550 width=18) (actual time=0.056..0.742 rows=7550 loops=1)
+Planning Time: 0.111 ms
+Execution Time: 4.201 ms
+
+--Nenhum índice usado, Seq Scan total na tabela funcionario.
+
+
+
+19
+QUERY PLAN
+Sort  (cost=4659.83..4659.98 rows=58 width=72) (actual time=35.412..35.414 rows=7 loops=1)
+  Sort Key: (CASE WHEN ((utilizador.idade >= 15) AND (utilizador.idade <= 20)) THEN '15-20 anos'::text WHEN ((utilizador.idade >= 21) AND (utilizador.idade <= 25)) THEN '21-25 anos'::text WHEN ((utilizador.idade >= 26) AND (utilizador.idade <= 35)) THEN '26-35 anos'::text WHEN ((utilizador.idade >= 36) AND (utilizador.idade <= 45)) THEN '36-45 anos'::text WHEN ((utilizador.idade >= 46) AND (utilizador.idade <= 55)) THEN '46-55 anos'::text WHEN ((utilizador.idade >= 56) AND (utilizador.idade <= 65)) THEN '56-65 anos'::text WHEN (utilizador.idade > 65) THEN '65+ anos'::text ELSE 'Idade desconhecida'::text END)
+  Sort Method: quicksort  Memory: 25kB
+  InitPlan 1 (returns $0)
+    ->  Aggregate  (cost=1440.54..1440.55 rows=1 width=8) (actual time=8.529..8.529 rows=1 loops=1)
+          ->  Index Only Scan using utilizador_pkey on utilizador utilizador_1  (cost=0.29..1314.79 rows=50300 width=0) (actual time=0.025..5.767 rows=50300 loops=1)
+                Heap Fetches: 0
+  ->  HashAggregate  (cost=3214.25..3217.59 rows=58 width=72) (actual time=35.391..35.399 rows=7 loops=1)
+        Group Key: CASE WHEN ((utilizador.idade >= 15) AND (utilizador.idade <= 20)) THEN '15-20 anos'::text WHEN ((utilizador.idade >= 21) AND (utilizador.idade <= 25)) THEN '21-25 anos'::text WHEN ((utilizador.idade >= 26) AND (utilizador.idade <= 35)) THEN '26-35 anos'::text WHEN ((utilizador.idade >= 36) AND (utilizador.idade <= 45)) THEN '36-45 anos'::text WHEN ((utilizador.idade >= 46) AND (utilizador.idade <= 55)) THEN '46-55 anos'::text WHEN ((utilizador.idade >= 56) AND (utilizador.idade <= 65)) THEN '56-65 anos'::text WHEN (utilizador.idade > 65) THEN '65+ anos'::text ELSE 'Idade desconhecida'::text END
+        Batches: 1  Memory Usage: 24kB
+        ->  Seq Scan on utilizador  (cost=0.00..2962.75 rows=50300 width=32) (actual time=0.012..17.290 rows=50300 loops=1)
+Planning Time: 0.215 ms
+Execution Time: 35.469 ms
+
+--Índices usados: utilizador_pkey;
+--Não reduzem significativamente o custo porque o HashAggregate ainda precisa de ler todas as linhas do utilizador (Seq Scan inevitável).
+
+
+
+
+20
+QUERY PLAN
+Merge Append  (cost=8760.48..10079.34 rows=202 width=53) (actual time=70.107..73.624 rows=3 loops=1)
+  Sort Key: "*SELECT* 1".total_emprestimos DESC
+  ->  Subquery Scan on "*SELECT* 1"  (cost=2338.23..2782.31 rows=68 width=53) (actual time=16.234..17.596 rows=1 loops=1)
+        Filter: ("*SELECT* 1".lista = 1)
+        ->  WindowAgg  (cost=2338.23..2611.51 rows=13664 width=61) (actual time=16.233..17.593 rows=1 loops=1)
+              Run Condition: (row_number() OVER (?) <= 1)
+              ->  Sort  (cost=2338.23..2372.39 rows=13664 width=53) (actual time=16.226..16.802 rows=6816 loops=1)
+                    Sort Key: (count(emprestimo.id_emprestimo)) DESC
+                    Sort Method: quicksort  Memory: 567kB
+                    ->  HashAggregate  (cost=1263.00..1399.64 rows=13664 width=53) (actual time=13.584..14.734 rows=6816 loops=1)
+                          Group Key: recurso.titulo
+                          Batches: 1  Memory Usage: 913kB
+                          ->  Merge Join  (cost=0.86..1194.68 rows=13664 width=17) (actual time=0.049..10.007 rows=13772 loops=1)
+                                Merge Cond: (emprestimo.id_recurso = livro.id_recurso)
+                                ->  Merge Join  (cost=0.58..2323.86 rows=40500 width=25) (actual time=0.032..6.328 rows=14039 loops=1)
+                                      Merge Cond: (emprestimo.id_recurso = recurso.id_recurso)
+                                      ->  Index Only Scan using idx_emprestimo_recurso_agregado on emprestimo  (cost=0.29..1059.79 rows=40500 width=8) (actual time=0.020..2.062 rows=14039 loops=1)
+                                            Heap Fetches: 0
+                                      ->  Index Only Scan using idx_recurso_id_titulo_covering on recurso  (cost=0.29..707.32 rows=20202 width=17) (actual time=0.009..1.000 rows=6869 loops=1)
+                                            Heap Fetches: 0
+                                ->  Index Only Scan using idx_livro_id_recurso on livro  (cost=0.28..186.52 rows=6816 width=4) (actual time=0.015..0.852 rows=6816 loops=1)
+                                      Heap Fetches: 0
+  ->  Subquery Scan on "*SELECT* 2"  (cost=3098.34..3534.43 rows=67 width=53) (actual time=22.657..23.777 rows=1 loops=1)
+        Filter: ("*SELECT* 2".lista = 1)
+        ->  WindowAgg  (cost=3098.34..3366.70 rows=13418 width=61) (actual time=22.656..23.775 rows=1 loops=1)
+              Run Condition: (row_number() OVER (?) <= 1)
+              ->  Sort  (cost=3098.34..3131.89 rows=13418 width=53) (actual time=22.650..23.122 rows=6693 loops=1)
+                    Sort Key: (count(emprestimo_1.id_emprestimo)) DESC
+                    Sort Method: quicksort  Memory: 559kB
+                    ->  HashAggregate  (cost=2044.23..2178.41 rows=13418 width=53) (actual time=19.946..21.112 rows=6693 loops=1)
+                          Group Key: recurso_1.titulo
+                          Batches: 1  Memory Usage: 913kB
+                          ->  Merge Join  (cost=53.24..1977.14 rows=13418 width=17) (actual time=0.393..16.211 rows=13297 loops=1)
+                                Merge Cond: (emprestimo_1.id_recurso = ebook.id_recurso)
+                                ->  Merge Join  (cost=0.58..2323.86 rows=40500 width=25) (actual time=0.026..11.736 rows=27195 loops=1)
+                                      Merge Cond: (emprestimo_1.id_recurso = recurso_1.id_recurso)
+                                      ->  Index Only Scan using idx_emprestimo_recurso_agregado on emprestimo emprestimo_1  (cost=0.29..1059.79 rows=40500 width=8) (actual time=0.015..3.685 rows=27195 loops=1)
+                                            Heap Fetches: 0
+                                      ->  Index Only Scan using idx_recurso_id_titulo_covering on recurso recurso_1  (cost=0.29..707.32 rows=20202 width=17) (actual time=0.009..1.867 rows=13536 loops=1)
+                                            Heap Fetches: 0
+                                ->  Index Only Scan using idx_ebook_id_recurso on ebook  (cost=0.28..184.68 rows=6693 width=4) (actual time=0.017..0.900 rows=6693 loops=1)
+                                      Heap Fetches: 0
+  ->  Subquery Scan on "*SELECT* 3"  (cost=3323.88..3759.96 rows=67 width=53) (actual time=31.213..32.246 rows=1 loops=1)
+        Filter: ("*SELECT* 3".lista = 1)
+        ->  WindowAgg  (cost=3323.88..3592.24 rows=13418 width=61) (actual time=31.211..32.243 rows=1 loops=1)
+              Run Condition: (row_number() OVER (?) <= 1)
+              ->  Sort  (cost=3323.88..3357.42 rows=13418 width=53) (actual time=31.191..31.609 rows=6693 loops=1)
+                    Sort Key: (count(emprestimo_2.id_emprestimo)) DESC
+                    Sort Method: quicksort  Memory: 611kB
+                    ->  HashAggregate  (cost=2269.77..2403.95 rows=13418 width=53) (actual time=28.552..29.695 rows=6693 loops=1)
+                          Group Key: recurso_2.titulo
+                          Batches: 1  Memory Usage: 913kB
+                          ->  Hash Join  (cost=1151.14..2202.68 rows=13418 width=17) (actual time=8.824..24.318 rows=13431 loops=1)
+                                Hash Cond: (emprestimo_2.id_recurso = recurso_2.id_recurso)
+                                ->  Hash Join  (cost=198.59..1211.93 rows=14551 width=12) (actual time=1.826..14.329 rows=13431 loops=1)
+                                      Hash Cond: (emprestimo_2.id_recurso = periodico.id_recurso)
+                                      ->  Seq Scan on emprestimo emprestimo_2  (cost=0.00..907.00 rows=40500 width=8) (actual time=0.008..3.779 rows=40500 loops=1)
+                                      ->  Hash  (cost=114.93..114.93 rows=6693 width=4) (actual time=1.738..1.739 rows=6693 loops=1)
+                                            Buckets: 8192  Batches: 1  Memory Usage: 300kB
+                                            ->  Seq Scan on periodico  (cost=0.00..114.93 rows=6693 width=4) (actual time=0.005..0.816 rows=6693 loops=1)
+                                ->  Hash  (cost=700.02..700.02 rows=20202 width=17) (actual time=6.952..6.953 rows=20202 loops=1)
+                                      Buckets: 32768  Batches: 1  Memory Usage: 1281kB
+                                      ->  Seq Scan on recurso recurso_2  (cost=0.00..700.02 rows=20202 width=17) (actual time=0.006..3.381 rows=20202 loops=1)
+Planning Time: 1.746 ms
+Execution Time: 73.966 ms
+
+--Índices usados: idx_emprestimo_recurso_agregado, idx_recurso_id_titulo_covering, idx_livro_id_recurso, idx_ebook_id_recurso, utilizador_pkey;
+--Índices ajudam a reduzir Heap Fetches e leituras sequenciais, melhorando performance geral. 
+--Contudo, o alto volume de joins e agregações mantém execução relativamente pesada.
+
+
+
+
+21
+QUERY PLAN
+GroupAggregate  (cost=5953.18..7471.93 rows=40500 width=80) (actual time=55.633..56.470 rows=3 loops=1)
+  Group Key: (CASE WHEN (aluno.id_utilizador IS NOT NULL) THEN 'Aluno'::text WHEN (professor.id_utilizador IS NOT NULL) THEN 'Professor'::text WHEN (funcionario.id_utilizador IS NOT NULL) THEN 'Funcionario'::text ELSE 'Outro'::text END)
+  ->  Sort  (cost=5953.18..6054.43 rows=40500 width=36) (actual time=48.393..50.888 rows=40500 loops=1)
+        Sort Key: (CASE WHEN (aluno.id_utilizador IS NOT NULL) THEN 'Aluno'::text WHEN (professor.id_utilizador IS NOT NULL) THEN 'Professor'::text WHEN (funcionario.id_utilizador IS NOT NULL) THEN 'Funcionario'::text ELSE 'Outro'::text END)
+        Sort Method: quicksort  Memory: 3119kB
+        ->  Hash Left Join  (cost=1627.75..2853.79 rows=40500 width=36) (actual time=13.882..41.928 rows=40500 loops=1)
+              Hash Cond: (emprestimo.id_utilizador = funcionario.id_utilizador)
+              ->  Hash Left Join  (cost=1328.88..2448.54 rows=40500 width=16) (actual time=11.930..33.491 rows=40500 loops=1)
+                    Hash Cond: (emprestimo.id_utilizador = professor.id_utilizador)
+                    ->  Hash Left Join  (cost=753.00..1766.33 rows=40500 width=12) (actual time=6.855..22.499 rows=40500 loops=1)
+                          Hash Cond: (emprestimo.id_utilizador = aluno.id_utilizador)
+                          ->  Seq Scan on emprestimo  (cost=0.00..907.00 rows=40500 width=8) (actual time=0.007..4.136 rows=40500 loops=1)
+                          ->  Hash  (cost=438.00..438.00 rows=25200 width=4) (actual time=6.779..6.780 rows=25200 loops=1)
+                                Buckets: 32768  Batches: 1  Memory Usage: 1142kB
+                                ->  Seq Scan on aluno  (cost=0.00..438.00 rows=25200 width=4) (actual time=0.005..3.310 rows=25200 loops=1)
+                    ->  Hash  (cost=356.50..356.50 rows=17550 width=4) (actual time=5.018..5.019 rows=17550 loops=1)
+                          Buckets: 32768  Batches: 1  Memory Usage: 873kB
+                          ->  Seq Scan on professor  (cost=0.00..356.50 rows=17550 width=4) (actual time=0.006..2.541 rows=17550 loops=1)
+              ->  Hash  (cost=204.50..204.50 rows=7550 width=4) (actual time=1.927..1.928 rows=7550 loops=1)
+                    Buckets: 8192  Batches: 1  Memory Usage: 330kB
+                    ->  Seq Scan on funcionario  (cost=0.00..204.50 rows=7550 width=4) (actual time=0.052..0.941 rows=7550 loops=1)
+Planning Time: 0.624 ms
+Execution Time: 56.561 ms
+
+--Nenhum índice foi utilizado;
+--Não ajudam a reduzir o custo, a query continua a fazer Seq Scan e Hash Join nas tabelas.
+
+
+
+22
+QUERY PLAN
+Merge Append  (cost=51148.12..53121.74 rows=303 width=53) (actual time=316.640..320.111 rows=3 loops=1)
+  Sort Key: "*SELECT* 1".total_reservas DESC
+  ->  Subquery Scan on "*SELECT* 1"  (cost=17026.12..17682.69 rows=101 width=53) (actual time=93.021..93.922 rows=1 loops=1)
+        Filter: ("*SELECT* 1".lista = 1)
+        ->  WindowAgg  (cost=17026.12..17430.16 rows=20202 width=61) (actual time=93.018..93.919 rows=1 loops=1)
+              Run Condition: (row_number() OVER (?) <= 1)
+              ->  Sort  (cost=17026.12..17076.63 rows=20202 width=53) (actual time=93.011..93.548 rows=4132 loops=1)
+                    Sort Key: (count(reserva.id_reserva)) DESC
+                    Sort Method: quicksort  Memory: 420kB
+                    ->  Finalize HashAggregate  (cost=15379.44..15581.46 rows=20202 width=53) (actual time=91.404..92.472 rows=4132 loops=1)
+                          Group Key: recurso.titulo
+                          Batches: 1  Memory Usage: 1297kB
+                          ->  Gather  (cost=10935.00..15177.42 rows=40404 width=21) (actual time=88.446..89.689 rows=5004 loops=1)
+                                Workers Planned: 2
+                                Workers Launched: 2
+                                ->  Partial HashAggregate  (cost=9935.00..10137.02 rows=20202 width=21) (actual time=71.167..71.619 rows=1668 loops=3)
+                                      Group Key: recurso.titulo
+                                      Batches: 1  Memory Usage: 913kB
+                                      Worker 0:  Batches: 1  Memory Usage: 913kB
+                                      Worker 1:  Batches: 1  Memory Usage: 913kB
+                                      ->  Parallel Hash Join  (cost=516.24..9510.41 rows=84918 width=17) (actual time=12.359..56.739 rows=68861 loops=3)
+                                            Hash Cond: (reserva.id_recurso = recurso.id_recurso)
+                                            ->  Parallel Seq Scan on reserva  (cost=0.00..7550.88 rows=251688 width=8) (actual time=0.012..18.728 rows=201350 loops=3)
+                                            ->  Parallel Hash  (cost=466.13..466.13 rows=4009 width=21) (actual time=1.731..1.733 rows=2272 loops=3)
+                                                  Buckets: 8192  Batches: 1  Memory Usage: 448kB
+                                                  ->  Merge Join  (cost=0.57..466.13 rows=4009 width=21) (actual time=0.044..3.566 rows=6816 loops=1)
+                                                        Merge Cond: (recurso.id_recurso = livro.id_recurso)
+                                                        ->  Parallel Index Only Scan using idx_recurso_id_titulo_covering on recurso  (cost=0.29..624.13 rows=11884 width=17) (actual time=0.019..0.953 rows=6869 loops=1)
+                                                              Heap Fetches: 0
+                                                        ->  Index Only Scan using idx_livro_id_recurso on livro  (cost=0.28..186.52 rows=6816 width=4) (actual time=0.019..0.900 rows=6816 loops=1)
+                                                              Heap Fetches: 0
+  ->  Subquery Scan on "*SELECT* 2"  (cost=17064.49..17721.05 rows=101 width=53) (actual time=115.530..116.899 rows=1 loops=1)
+        Filter: ("*SELECT* 2".lista = 1)
+        ->  WindowAgg  (cost=17064.49..17468.53 rows=20202 width=61) (actual time=115.528..116.895 rows=1 loops=1)
+              Run Condition: (row_number() OVER (?) <= 1)
+              ->  Sort  (cost=17064.49..17114.99 rows=20202 width=53) (actual time=115.521..116.420 rows=4007 loops=1)
+                    Sort Key: (count(reserva_1.id_reserva)) DESC
+                    Sort Method: quicksort  Memory: 316kB
+                    ->  Finalize HashAggregate  (cost=15417.80..15619.82 rows=20202 width=53) (actual time=113.959..115.339 rows=4007 loops=1)
+                          Group Key: recurso_1.titulo
+                          Batches: 1  Memory Usage: 1041kB
+                          ->  Gather  (cost=10973.36..15215.78 rows=40404 width=21) (actual time=111.187..112.698 rows=4837 loops=1)
+                                Workers Planned: 2
+                                Workers Launched: 2
+                                ->  Partial HashAggregate  (cost=9973.36..10175.38 rows=20202 width=21) (actual time=84.483..84.883 rows=1612 loops=3)
+                                      Group Key: recurso_1.titulo
+                                      Batches: 1  Memory Usage: 913kB
+                                      Worker 0:  Batches: 1  Memory Usage: 913kB
+                                      Worker 1:  Batches: 1  Memory Usage: 913kB
+                                      ->  Parallel Hash Join  (cost=978.28..9556.44 rows=83385 width=17) (actual time=18.739..70.089 rows=66787 loops=3)
+                                            Hash Cond: (reserva_1.id_recurso = recurso_1.id_recurso)
+                                            ->  Hash Join  (cost=205.59..8417.38 rows=139541 width=12) (actual time=15.778..53.481 rows=66787 loops=3)
+                                                  Hash Cond: (reserva_1.id_recurso = ebook.id_recurso)
+                                                  ->  Parallel Seq Scan on reserva reserva_1  (cost=0.00..7550.88 rows=251688 width=8) (actual time=0.008..18.176 rows=201350 loops=3)
+                                                  ->  Hash  (cost=121.93..121.93 rows=6693 width=4) (actual time=2.209..2.210 rows=6693 loops=3)
+                                                        Buckets: 8192  Batches: 1  Memory Usage: 300kB
+                                                        ->  Seq Scan on ebook  (cost=0.00..121.93 rows=6693 width=4) (actual time=0.024..0.916 rows=6693 loops=3)
+                                            ->  Parallel Hash  (cost=624.13..624.13 rows=11884 width=17) (actual time=2.684..2.685 rows=6734 loops=3)
+                                                  Buckets: 32768  Batches: 1  Memory Usage: 1376kB
+                                                  ->  Parallel Index Only Scan using idx_recurso_id_titulo_covering on recurso recurso_1  (cost=0.29..624.13 rows=11884 width=17) (actual time=0.015..3.135 rows=20202 loops=1)
+                                                        Heap Fetches: 0
+  ->  Subquery Scan on "*SELECT* 3"  (cost=17057.49..17714.05 rows=101 width=53) (actual time=108.085..109.282 rows=1 loops=1)
+        Filter: ("*SELECT* 3".lista = 1)
+        ->  WindowAgg  (cost=17057.49..17461.53 rows=20202 width=61) (actual time=108.083..109.279 rows=1 loops=1)
+              Run Condition: (row_number() OVER (?) <= 1)
+              ->  Sort  (cost=17057.49..17107.99 rows=20202 width=53) (actual time=108.075..108.900 rows=3942 loops=1)
+                    Sort Key: (count(reserva_2.id_reserva)) DESC
+                    Sort Method: quicksort  Memory: 343kB
+                    ->  Finalize HashAggregate  (cost=15410.80..15612.82 rows=20202 width=53) (actual time=106.498..107.831 rows=3942 loops=1)
+                          Group Key: recurso_2.titulo
+                          Batches: 1  Memory Usage: 1041kB
+                          ->  Gather  (cost=10966.36..15208.78 rows=40404 width=21) (actual time=103.790..105.261 rows=4721 loops=1)
+                                Workers Planned: 2
+                                Workers Launched: 2
+                                ->  Partial HashAggregate  (cost=9966.36..10168.38 rows=20202 width=21) (actual time=84.223..84.603 rows=1574 loops=3)
+                                      Group Key: recurso_2.titulo
+                                      Batches: 1  Memory Usage: 913kB
+                                      Worker 0:  Batches: 1  Memory Usage: 913kB
+                                      Worker 1:  Batches: 1  Memory Usage: 913kB
+                                      ->  Parallel Hash Join  (cost=971.28..9549.44 rows=83385 width=17) (actual time=5.390..70.052 rows=65702 loops=3)
+                                            Hash Cond: (reserva_2.id_recurso = recurso_2.id_recurso)
+                                            ->  Hash Join  (cost=198.59..8410.38 rows=139541 width=12) (actual time=2.335..53.815 rows=65702 loops=3)
+                                                  Hash Cond: (reserva_2.id_recurso = periodico.id_recurso)
+                                                  ->  Parallel Seq Scan on reserva reserva_2  (cost=0.00..7550.88 rows=251688 width=8) (actual time=0.014..18.781 rows=201350 loops=3)
+                                                  ->  Hash  (cost=114.93..114.93 rows=6693 width=4) (actual time=2.222..2.223 rows=6693 loops=3)
+                                                        Buckets: 8192  Batches: 1  Memory Usage: 300kB
+                                                        ->  Seq Scan on periodico  (cost=0.00..114.93 rows=6693 width=4) (actual time=0.030..0.882 rows=6693 loops=3)
+                                            ->  Parallel Hash  (cost=624.13..624.13 rows=11884 width=17) (actual time=2.751..2.752 rows=6734 loops=3)
+                                                  Buckets: 32768  Batches: 1  Memory Usage: 1376kB
+                                                  ->  Parallel Index Only Scan using idx_recurso_id_titulo_covering on recurso recurso_2  (cost=0.29..624.13 rows=11884 width=17) (actual time=0.016..3.056 rows=20202 loops=1)
+                                                        Heap Fetches: 0
+Planning Time: 1.650 ms
+Execution Time: 321.190 ms
+
+-- Índices usados: idx_recurso_id_titulo_covering, idx_livro_id_recurso, idx_ebook_id_recurso;
+-- Index Only Scan em recurso, livro e ebook evita heap fetchs e acelera junções;
+-- Seq Scan ainda ocorre em reserva e periodico devido ao grande volume de dados (~604k linhas);
+-- Parallel Hash Join e Partial HashAggregate reduzem o custo de agregação de dezenas de milhares de linhas;
+-- WindowAgg e Sort finais sobre ~4k linhas não impactam significativamente a performance;
+-- Índices ajudam a reduzir tempo de execução de ~774 ms para ~321 ms com paralelização e indexação.
+

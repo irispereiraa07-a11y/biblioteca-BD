@@ -1,0 +1,81 @@
+1º Instalar Visual Studio Code
+
+2º Instalar Ubuntu WSL
+
+3º Instalar extensão WSL no VS Code
+
+4º CTRL+SHIFT+P e abrir com WSL a pasta APP (vem dentro do ZIP do projeto) no o VS Code.
+
+5º 	Correr os comandos : curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
+						 nvm install 20.19.6
+						 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+						 sudo apt install -y nodejs
+						 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
+						 nvm use 20.19.6
+						
+5º Correr no terminal WSL: rm -rf node_modules package-lock.json
+						   npm cache clean --force
+						   npm install
+
+6º Correr no terminal WSL : sudo apt update,
+							sudo apt install postgresql postgresql-contrib
+							
+7º Correr no terminal WSL : sudo nano /etc/postgresql/*/main/postgresql.conf
+
+8º Procurar por "listen_addresses" e mudar para listen_addresses = 'localhost'
+
+9º Procurar por "port" e mudar para port = 5432
+
+10º CTRL+S e CTRL+X para sair do nano.
+
+11º Correr no terminal WSL : sudo nano /etc/postgresql/*/main/pg_hba.conf
+							
+12º Colar numa linha sem "#" : host    all     all     0.0.0.0/0         scram-sha-256
+
+13º CTRL+S e CTRL+X para sair do nano.
+
+14º Correr o comando no WSL : sudo service postgresql start
+
+15º Correr no terminal WSL : sudo -i -u postgres psql -c "CREATE DATABASE bd048;"
+							 sudo -i -u postgres psql -d bd048 -c "CREATE SCHEMA IF NOT EXISTS bd048_schema;"
+							
+16º Onde tem "(...)" colocar o caminho para os ficheiros que vêm na pasta DB do zip do projeto
+   
+   (Por exemplo : C:/DB/schema.sql seria equivalente a /mnt/c/DB/schema.sql)
+   
+   Correr no terminal WSL :    sudo -i -u postgres psql -d bd048 -f /mnt/(...)/schema.sql
+							   sudo -i -u postgres psql -d bd048 <<'SQL'
+							   sudo -i -u postgres psql -d bd048 -c "SET session_replication_role = replica;"
+							   sudo -i -u postgres psql -d bd048 -f /mnt/(...)/data.sql
+   Clicar em : CTRL+C
+   Correr no terminal WSL :	   sudo -i -u postgres psql -d bd048 -c "SET session_replication_role = origin;"
+							   sudo -i -u postgres psql -d bd048 -f /mnt/(...)/procedures.sql
+							   sudo -i -u postgres psql -d bd048 -f /mnt/(...)/queries.sql
+							   
+17º Correr no terminal WSL para criar o utilizador : sudo -i -u postgres psql -d bd048 -c "CREATE USER unilib_user WITH PASSWORD 'pass1234'; GRANT ALL PRIVILEGES ON DATABASE bd048 TO unilib_user; ALTER USER unilib_user CREATEDB;"
+													
+18º Correr no terminal WSL para dar permissões ao utilizador : sudo -i -u postgres psql -d bd048 -c "GRANT USAGE ON SCHEMA bd048_schema TO unilib_user; GRANT SELECT ON ALL TABLES IN SCHEMA bd048_schema TO unilib_user; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA bd048_schema TO unilib_user; ALTER DEFAULT PRIVILEGES IN SCHEMA bd048_schema GRANT SELECT ON TABLES TO unilib_user; ALTER DEFAULT PRIVILEGES IN SCHEMA bd048_schema GRANT USAGE, SELECT ON SEQUENCES TO unilib_user;"
+
+19º Correr no terminal WSL para dar permissões ao utilizador : sudo -i -u postgres psql -d bd048 -c "GRANT USAGE ON SCHEMA bd048_schema TO unilib_user; GRANT SELECT ON bd048_schema.recurso TO unilib_user; GRANT UPDATE (disponibilidade) ON bd048_schema.recurso TO unilib_user; GRANT SELECT ON bd048_schema.utilizador TO unilib_user; GRANT SELECT, INSERT, UPDATE ON bd048_schema.emprestimo TO unilib_user; GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA bd048_schema TO unilib_user;"		
+		
+20º Correr no terminal WSL para dar permissões ao utilizador : sudo -i -u postgres psql -d bd048 -c "GRANT SELECT, INSERT, UPDATE, DELETE ON bd048_schema.reserva TO unilib_user;"
+		
+21º Instalar o XAMPP 8.0.30
+
+22º Abrir o painel de controlo do XAMPP
+
+23º Navegar para Config (na linha do Apache) e clicar em PHP (php.ini)
+
+24º Procurar por "extension=pdo_pgsql" e por "extension=pgsql" e retirar o símbolo ";" que se encontra antes destas expressões.
+
+25º Navegar para Explorer -> Pasta htdocs
+
+26º Mover a pasta "api" do zip do projeto para a pasta htdocs do xampp.
+
+27º Editar a linha "$dsn  = "pgsql:host=172.18.169.14;port=5432;dbname=bd048";" para cada index.php existente dentro da pasta api e das suas subpastas.
+
+28º Nessa mesma linha alterar o host=(...) para o hostname que se obtem ao correr o comando "hostname -I" no WSL dentro do VSCode.
+
+29º Correr o comando no WSL : npm run dev
+
+30º Abrir a app no browser no link indicado na consola WSL.

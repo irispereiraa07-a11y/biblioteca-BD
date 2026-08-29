@@ -1,0 +1,5 @@
+{
+  "name": "UniLib Manager",
+  "description": "Uma aplicação web moderna para gestão de biblioteca universitária, integrando catálogo, empréstimos, gestão de utilizadores e análise de dados com suporte a simulação NoSQL e SQL.",
+  "requestFramePermissions": []
+}

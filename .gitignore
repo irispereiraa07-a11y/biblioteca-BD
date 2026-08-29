@@ -1,0 +1,25 @@
+# Dependências
+node_modules/
+package-lock.json.bak
+
+# Variáveis de ambiente / segredos
+.env
+.env.local
+.env.*.local
+
+# Ficheiros de dados volumosos (dumps/exports gerados)
+dados_*.json
+data_entrega4.sql
+data_corrigido.sql
+
+# Build / cache
+dist/
+build/
+.vite/
+*.log
+
+# Sistema operativo / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
